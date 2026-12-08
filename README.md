@@ -48,9 +48,9 @@ python -m data_pilot.dados
 2. Rode `cp .env.example .env` na raiz e preencha `OPENROUTER_API_KEY` no arquivo local. O Git ignora esse arquivo.
 3. Reinicie o Streamlit e abra **Assistente de IA**.
 
-`OPENROUTER_MODEL` é opcional. O padrão é `openrouter/free`, que filtra modelos gratuitos pelas capacidades exigidas na requisição, incluindo chamadas de ferramentas. Se o roteador estiver indisponível, uma opção declarada compatível no catálogo é `scaledown/toolcall:free`, que faz uma chamada de ferramenta por pergunta. Disponibilidade e limites dependem do provedor. [Documentação do roteador](https://openrouter.ai/docs/guides/routing/routers/free-router) · [Modelo alternativo](https://openrouter.ai/scaledown/toolcall:free)
+`OPENROUTER_MODEL` é opcional. O `.env.example` fixa `liquid/lfm-3-1.7b:free`, modelo gratuito validado com as oito ferramentas e com duas métricas na mesma pergunta. Sem essa variável, o código usa `openrouter/free`, que alterna modelos gratuitos compatíveis com ferramentas. Nos testes reais, um dos modelos escolhidos pelo roteador respondeu somente à primeira métrica de uma pergunta composta; por isso o exemplo usa um modelo fixo. Disponibilidade e limites dependem do provedor. [Modelo validado](https://openrouter.ai/liquid/lfm-3-1.7b:free) · [Documentação do roteador](https://openrouter.ai/docs/guides/routing/routers/free-router)
 
-![Assistente executado no Chrome, mostrando o estado sem chave configurada](imagens/assistente.png)
+![Conversa real no Chrome: faturamento de novembro de 2025 de R$ 19.440,60, consultado via OpenRouter](imagens/assistente.png)
 
 O modelo recebe a pergunta, o catálogo de ferramentas, as categorias disponíveis e até seis mensagens anteriores de consultas bem-sucedidas na sessão, com seus resultados agregados. As linhas de vendas ficam no backend. A consulta usa a base completa por padrão. Para cruzar com o painel, indique os mesmos filtros na pergunta. Para uma consulta mensal sem ano explícito ou inferível da conversa, a instrução ao modelo usa o ano mais recente da base.
 
@@ -90,6 +90,61 @@ Além do desafio, inclui receita média por cliente, ranking por cidades, consul
 python -m pytest -q
 ```
 
-**55 testes aprovados.** A suíte cobre limpeza, releitura do CSV, métricas e filtros, formatação, consistência dos gráficos, seleção de ferramentas, erros da API e histórico do chat. As respostas de function calling do OpenRouter usadas nos testes são simuladas. O catálogo público do OpenRouter listou suporte a `tools` para os dois modelos documentados. A validação de uma chamada real aguarda uma credencial exclusiva do projeto.
+**55 testes automatizados aprovados.** A suíte cobre limpeza, releitura do CSV, métricas e filtros, formatação, consistência dos gráficos, seleção de ferramentas, erros da API e histórico do chat. Nessa suíte, as respostas HTTP do OpenRouter são simuladas para que os testes não dependam de chave, rede ou cota. A validação real foi executada separadamente, conforme os resultados abaixo.
 
-O Streamlit iniciou localmente. No Chrome, foram verificados os três gráficos, a mudança dos indicadores ao filtrar uma categoria, o download do CSV desse recorte e o estado do chat sem chave. Sem filtros, a base registrou **R$ 171.010,80** de receita, **785** pedidos concluídos, ticket médio de **R$ 217,85**, **155** clientes únicos, **9,87%** de cancelamento e **R$ 1.103,30** de receita média por cliente. Os valores são de demonstração.
+### Conferência de 08/12/2026
+
+A suíte foi executada novamente: **55 testes aprovados**. Uma conferência independente leu o CSV original com `csv.DictReader` e calculou os resultados com `Decimal`, sem usar o carregador nem as funções de cálculo do aplicativo como referência. Foram aprovadas **520 comparações em 65 recortes**: período completo e cada mês de 2025, combinados com todas as categorias e cada categoria individualmente. As comparações cobriram as seis métricas numéricas e os totais por categoria e cidade.
+
+Para novembro de 2025, sem filtro de categoria, o Python confirmou:
+
+| Indicador | Resultado |
+| --- | --- |
+| Faturamento | **R$ 19.440,60** |
+| Pedidos concluídos | 96 |
+| Ticket médio | R$ 202,51 |
+| Clientes únicos | 74 |
+| Taxa de cancelamento | 12,73% |
+| Receita média por cliente | R$ 262,71 |
+| Categoria com maior faturamento | Casa e cozinha — R$ 8.635,80 |
+| Cidade com maior faturamento | Recife — R$ 5.043,10 |
+
+### Chamadas reais ao OpenRouter
+
+A rodada final com `liquid/lfm-3-1.7b:free` aprovou **10 de 10 consultas reais**, todas com HTTP 200 e custo reportado de **US$ 0**. Foi usado `tool_choice=auto`: o modelo escolheu as ferramentas sem receber um nome de função obrigatório. Foram conferidos o nome de cada ferramenta, seus argumentos e os valores da resposta contra cálculos independentes do CSV com `Decimal`.
+
+| Pergunta / recorte | Ferramenta escolhida | Resultado confirmado |
+| --- | --- | --- |
+| Faturamento em novembro/2025 | `receita_total` | **R$ 19.440,60** |
+| Pedidos concluídos em novembro/2025 | `pedidos_concluidos` | 96 |
+| Ticket médio em Eletrônicos, ano completo | `ticket_medio` | R$ 245,03 |
+| Clientes únicos em novembro/2025 | `clientes_unicos` | 74 |
+| Taxa de cancelamento, ano completo | `taxa_cancelamento` | 9,87% |
+| Receita média por cliente, ano completo | `receita_media_cliente` | R$ 1.103,30 |
+| Categoria com maior faturamento, ano completo | `melhor_categoria` | Casa e cozinha — R$ 66.360,60 |
+| Cinco cidades com maior faturamento, ano completo | `top_cidades` | Recife; Porto Alegre; São Paulo; Brasília; Belo Horizonte |
+| Faturamento de Eletrônicos em novembro/2025 | `receita_total` com período e categoria | R$ 6.745,50 |
+| Ticket médio e pedidos concluídos em novembro/2025 | `ticket_medio` + `pedidos_concluidos` | R$ 202,51 e 96 |
+
+No ranking de cidades, também foram conferidos os cinco valores: **R$ 28.292,80**, **R$ 27.319,50**, **R$ 25.821,80**, **R$ 25.673,00** e **R$ 22.107,00**, respectivamente. As dez respostas levaram de **1,35 a 8,65 segundos** nessa rodada; isso não garante a mesma latência em outras execuções.
+
+Os seis cards do dashboard foram conferidos no recorte de novembro/2025 e coincidiram com os cálculos apresentados acima. A [captura do chat](imagens/assistente.png) registra uma pergunta enviada pela interface do Streamlit e respondida por uma chamada real ao OpenRouter, sem resposta inserida manualmente.
+
+Foi configurada uma chave exclusiva `data-pilot-ia`, armazenada apenas no `.env` local com permissão `0600`, limite total de **US$ 1**, sem renovação automática e validade até **08/03/2027**. O ambiente validado usa exclusivamente um modelo gratuito. A chave não faz parte do Git; cada pessoa deve configurar sua própria credencial. O limite da chave não substitui a escolha de um modelo gratuito. API, cota, disponibilidade do modelo e validade da chave continuam sendo dependências externas.
+
+### Requisitos da DIO
+
+Conferência com o enunciado **Entendendo o Desafio** disponível na plataforma:
+
+- [x] Dois menus: painel e conversa com os dados.
+- [x] Tratamento com Pandas, métricas em funções Python e exportação com separador `;` e decimal `,`.
+- [x] Indicadores, filtro por categoria e receita mensal em Streamlit e Plotly.
+- [x] Catálogo de ferramentas com nome, descrição e parâmetros; validação e execução no backend.
+- [x] Melhorias: receita média por cliente, ranking de cidades e consultas por período.
+- [x] README com origem sintética dos dados, instalação, configuração, ferramentas e imagem do painel.
+- [x] Repositório público na conta do autor, com nome em minúsculas e sem acento.
+- [x] Todas as referências locais do README existem e têm conteúdo; `.env` está ignorado e somente `.env.example` está versionado.
+- [x] Seleção das oito ferramentas confirmada com chamadas reais ao OpenRouter; números comparados com os cálculos independentes e os cards do painel no mesmo recorte.
+- [x] Captura verdadeira da conversa respondida, incluída neste README.
+
+O Streamlit iniciou localmente. No Chrome, foram verificados os três gráficos, a mudança dos indicadores ao filtrar uma categoria, o download do CSV desse recorte e a conversa respondida pelo OpenRouter. Sem filtros, a base registrou **R$ 171.010,80** de receita, **785** pedidos concluídos, ticket médio de **R$ 217,85**, **155** clientes únicos, **9,87%** de cancelamento e **R$ 1.103,30** de receita média por cliente. Os valores são de demonstração.

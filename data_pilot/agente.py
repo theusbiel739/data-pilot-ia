@@ -69,7 +69,10 @@ def responder(
     ano = dados["data"].max().year
     regras = (
         "Interprete a pergunta em português como analista de vendas. Se houver intenção "
-        "de consulta suportada, selecione as ferramentas necessárias. Se a pergunta pedir "
+        "de consulta suportada, selecione as ferramentas necessárias. Quando a pergunta "
+        "pedir várias métricas, retorne uma chamada para CADA métrica solicitada na mesma "
+        "resposta, com os mesmos filtros quando aplicável. Não encerre após a primeira ferramenta. "
+        "Se a pergunta pedir "
         "uma categoria ou cidade que mais vendeu, use faturamento como critério. "
         "Use datas ISO e inclua o primeiro e último dia para consultas por mês. "
         f"Para mês sem ano explícito ou subentendido no histórico, use {ano}. "
